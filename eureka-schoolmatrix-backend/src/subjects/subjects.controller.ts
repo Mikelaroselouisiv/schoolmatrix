@@ -28,6 +28,7 @@ function toDto(s: Subject) {
           ? 'PRESCOLAIRE'
           : 'PRIMAIRE',
     section: s.section ?? null,
+    preschool_group: s.preschool_group ?? null,
     preschool_eval: s.preschool_eval === 'FREQUENCY' ? 'FREQUENCY' : 'LEVEL',
     created_at: s.created_at,
     updated_at: s.updated_at,

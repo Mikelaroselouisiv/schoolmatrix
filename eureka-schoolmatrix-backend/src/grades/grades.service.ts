@@ -3,11 +3,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClassSubjectCoefficient } from './class-subject-coefficient.entity';
 import { Grade } from './grade.entity';
+import { PreschoolGrade } from './preschool-grade.entity';
 import { Student } from '../students/student.entity';
 import { ScheduleSlot } from '../teachers/schedule-slot.entity';
 import { Period } from '../period/period.entity';
 import { StudentClassAssignment } from '../formation-classe/student-class-assignment.entity';
 import { resolveBareme } from './grade-scale';
+import { preschoolFrequencyLabel, preschoolLevelLabel } from './preschool-scale';
 import { periodScopeFromLevel } from '../roles/education-levels';
 import { TeachersService } from '../teachers/teachers.service';
 
@@ -18,6 +20,8 @@ export class GradesService {
     private readonly coefRepo: Repository<ClassSubjectCoefficient>,
     @InjectRepository(Grade)
     private readonly gradeRepo: Repository<Grade>,
+    @InjectRepository(PreschoolGrade)
+    private readonly preschoolGradeRepo: Repository<PreschoolGrade>,
     @InjectRepository(Student)
     private readonly studentRepo: Repository<Student>,
     @InjectRepository(ScheduleSlot)
@@ -409,11 +413,107 @@ export class GradesService {
       (a.subject_name || '').localeCompare(b.subject_name || ''),
     );
     const ay = periods[0]?.academic_year;
+    const bulletin = await this.classBulletin(studentId, academicYearId, classId);
+    const preschoolCarnet = await this.preschoolCarnet(studentId, academicYearId);
     return {
       academic_year_id: academicYearId,
       academic_year_name: ay?.name ?? null,
       periods: periodList,
       subjects: subjectList,
+      bulletin,
+      preschool_carnet: preschoolCarnet,
     };
+  }
+
+  /** Moyenne générale /10 et place dans la classe, à partir des notes déjà saisies. */
+  private async classBulletin(studentId: string, academicYearId: string, classId: string) {
+    const rows = await this.gradeRepo
+      .createQueryBuilder('g')
+      .select('g.student_id', 'student_id')
+      .addSelect('g.grade_value', 'grade_value')
+      .addSelect('g.coefficient', 'coefficient')
+      .where('g.academic_year_id = :academicYearId', { academicYearId })
+      .andWhere('g.class_id = :classId', { classId })
+      .getRawMany<{ student_id: string; grade_value: string | number | null; coefficient: string | number | null }>();
+    const totals = new Map<string, { obtained: number; possible: number }>();
+    for (const row of rows) {
+      const possible = Number(row.coefficient) || 0;
+      if (possible <= 0) continue;
+      const obtained = Number(row.grade_value) || 0;
+      const current = totals.get(String(row.student_id)) ?? { obtained: 0, possible: 0 };
+      current.obtained += obtained;
+      current.possible += possible;
+      totals.set(String(row.student_id), current);
+    }
+    const averages = [...totals.entries()]
+      .map(([id, total]) => ({
+        id,
+        average: Math.round((total.obtained / total.possible) * 1000) / 100,
+      }))
+      .filter((row) => Number.isFinite(row.average));
+    const mine = averages.find((row) => row.id === studentId)?.average ?? null;
+    const place = mine == null ? null : 1 + averages.filter((row) => row.average > mine).length;
+    return { average: mine, place, ranked_count: averages.length };
+  }
+
+  private async preschoolCarnet(studentId: string, academicYearId: string) {
+    const grades = await this.preschoolGradeRepo.find({
+      where: { student: { id: studentId }, academic_year: { id: academicYearId } },
+      relations: ['subject', 'period'],
+    });
+    const filled = grades.filter((grade) => grade.level || grade.frequency);
+    if (!filled.length) return null;
+    const periodMap = new Map<string, { id: string; name: string; order_index: number }>();
+    const rowMap = new Map<string, {
+      section: string;
+      competency: string;
+      item: string | null;
+      periods: Map<string, string>;
+    }>();
+    for (const grade of filled) {
+      const subject = grade.subject;
+      const period = grade.period;
+      if (!subject || !period) continue;
+      const section = subject.section?.trim() || 'Préscolaire';
+      const group = subject.preschool_group?.trim() || null;
+      const competency = group || subject.name;
+      const item = group ? subject.name : null;
+      const label = grade.level
+        ? preschoolLevelLabel(grade.level)
+        : preschoolFrequencyLabel(grade.frequency);
+      if (!label) continue;
+      periodMap.set(period.id, {
+        id: period.id,
+        name: period.name ?? '—',
+        order_index: period.order_index ?? 0,
+      });
+      const key = `${section}\n${competency}\n${item ?? ''}`;
+      const row = rowMap.get(key) ?? {
+        section,
+        competency,
+        item,
+        periods: new Map<string, string>(),
+      };
+      row.periods.set(period.id, label);
+      rowMap.set(key, row);
+    }
+    const periods = [...periodMap.values()].sort((a, b) => a.order_index - b.order_index);
+    const blocks: { section: string; rows: { competency: string; item: string | null; periods: { period_id: string; label: string | null }[] }[] }[] = [];
+    for (const row of rowMap.values()) {
+      let block = blocks.find((item) => item.section === row.section);
+      if (!block) {
+        block = { section: row.section, rows: [] };
+        blocks.push(block);
+      }
+      block.rows.push({
+        competency: row.competency,
+        item: row.item,
+        periods: periods.map((period) => ({
+          period_id: period.id,
+          label: row.periods.get(period.id) ?? null,
+        })),
+      });
+    }
+    return { periods, blocks };
   }
 }

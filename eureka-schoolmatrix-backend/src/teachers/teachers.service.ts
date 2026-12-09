@@ -723,11 +723,27 @@ export class TeachersService {
       relations: ['subject'],
       order: { created_at: 'ASC' },
     });
-    return list.map((a) => ({
-      id: a.subject?.id ?? (a as any).subject_id,
-      name: a.subject?.name ?? '',
-      preschool_eval: a.subject?.preschool_eval === 'FREQUENCY' ? 'FREQUENCY' : 'LEVEL',
-    }));
+    const seen = new Set<string>();
+    const out: {
+      id: string;
+      name: string;
+      section: string | null;
+      preschool_group: string | null;
+      preschool_eval: 'LEVEL' | 'FREQUENCY';
+    }[] = [];
+    for (const a of list) {
+      const id = a.subject?.id ?? (a as { subject_id?: string }).subject_id;
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      out.push({
+        id,
+        name: a.subject?.name ?? '',
+        section: a.subject?.section ?? null,
+        preschool_group: a.subject?.preschool_group ?? null,
+        preschool_eval: a.subject?.preschool_eval === 'FREQUENCY' ? 'FREQUENCY' : 'LEVEL',
+      });
+    }
+    return out;
   }
 
   async findTeachersForClassAndSubject(

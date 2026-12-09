@@ -64,6 +64,7 @@ export class ClassesService {
       code: a.subject.code,
       audience: a.subject.audience ?? 'PRIMAIRE',
       section: a.subject.section ?? null,
+      preschool_group: a.subject.preschool_group ?? null,
       preschool_eval: a.subject.preschool_eval === 'FREQUENCY' ? 'FREQUENCY' : 'LEVEL',
     }));
   }

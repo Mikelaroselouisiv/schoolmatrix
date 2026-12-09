@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from "react";
+﻿import { useState, useEffect, useRef, useMemo } from "react";
 import { API_BASE, fetchWithAuth } from "@/services/api";
 import { useSchoolProfile } from "@/context/SchoolProfileContext";
 import { useGradeEntryDraft, type GradeDraftScope } from "@/lib/gradeDraft";
@@ -8,8 +8,6 @@ import { ReportBookletPanel } from "@/components/ReportBookletPanel";
 import { isTeacherRole } from "@/lib/dashboardRoles";
 import { pointsToTen } from "@/lib/gradeScale";
 import {
-  PRESCHOOL_EVAL_FREQUENCY,
-  PRESCHOOL_EVAL_LEVEL,
   PRESCHOOL_FREQUENCIES,
   PRESCHOOL_LEVELS,
   YEAR_END_DECISIONS,
@@ -17,10 +15,74 @@ import {
   preschoolLevelLabel,
 } from "@/lib/preschoolScale";
 import { periodScopeFromLevel } from "@/lib/educationLevels";
+import { preschoolBlocks } from "@/lib/preschoolNav";
+
+function decimalDraft(raw: string): string {
+  const cleaned = raw.replace(",", ".").replace(/[^0-9.]/g, "");
+  const dot = cleaned.indexOf(".");
+  if (dot < 0) return cleaned;
+  return `${cleaned.slice(0, dot + 1)}${cleaned.slice(dot + 1).replace(/\./g, "").slice(0, 2)}`;
+}
+
+function GradePointsInput({
+  value,
+  disabled,
+  onValue,
+}: {
+  value: number | null | undefined;
+  disabled?: boolean;
+  onValue: (next: number | null) => void;
+}) {
+  const [text, setText] = useState(value == null ? "" : String(value));
+  const focused = useRef(false);
+  useEffect(() => {
+    if (focused.current) return;
+    setText(value == null ? "" : String(value));
+  }, [value]);
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      value={text}
+      disabled={disabled}
+      onFocus={() => {
+        focused.current = true;
+      }}
+      onBlur={() => {
+        focused.current = false;
+        if (text === "" || text === ".") {
+          onValue(null);
+          setText("");
+          return;
+        }
+        const n = Number(text.endsWith(".") ? text.slice(0, -1) : text);
+        if (Number.isNaN(n)) {
+          onValue(null);
+          setText("");
+          return;
+        }
+        onValue(n);
+        setText(String(n));
+      }}
+      onChange={(e) => {
+        const next = decimalDraft(e.target.value);
+        setText(next);
+        if (next === "" || next === ".") {
+          onValue(null);
+          return;
+        }
+        if (next.endsWith(".")) return;
+        const n = Number(next);
+        if (!Number.isNaN(n)) onValue(n);
+      }}
+      className="w-full border border-[var(--app-border)] rounded px-2 py-1.5 text-sm disabled:bg-slate-50 disabled:cursor-not-allowed"
+    />
+  );
+}
 
 type AcademicYear = { id: string; name: string };
 type ClassItem = { id: string; name: string; description?: string | null; level?: string | null; is_preschool: boolean };
-type Subject = { id: string; name: string };
+type Subject = { id: string; name: string; section?: string | null; preschool_group?: string | null; preschool_eval?: string | null };
 type Period = { id: string; name: string; order_index: number; scope?: string };
 type RoomItem = { id: string; name: string; class_id?: string | null; active?: boolean };
 
@@ -81,6 +143,9 @@ export function DashboardGradesPage() {
   const [roomId, setRoomId] = useState("");
   const [rooms, setRooms] = useState<RoomItem[]>([]);
   const [subjectId, setSubjectId] = useState("");
+  const [preschoolBlock, setPreschoolBlock] = useState("");
+  const [preschoolCompetency, setPreschoolCompetency] = useState("");
+  const [preschoolItem, setPreschoolItem] = useState("");
   const [periodId, setPeriodId] = useState("");
 
   const [selectedClass, setSelectedClass] = useState<ClassItem | null>(null);
@@ -427,6 +492,9 @@ export function DashboardGradesPage() {
       setTeacherSubjectsInClass([]);
       setClassSubjectsForSaisie([]);
       setSubjectId("");
+      setPreschoolBlock("");
+      setPreschoolCompetency("");
+      setPreschoolItem("");
       return;
     }
     const teacher = isTeacherRole(currentUserRole);
@@ -440,6 +508,9 @@ export function DashboardGradesPage() {
         if (teacher) setTeacherSubjectsInClass(list);
         else setClassSubjectsForSaisie(list);
         setSubjectId((prev) => (list.some((s) => s.id === prev) ? prev : ""));
+        setPreschoolBlock("");
+        setPreschoolCompetency("");
+        setPreschoolItem("");
       })
       .catch(() => {
         if (teacher) setTeacherSubjectsInClass([]);
@@ -652,25 +723,21 @@ export function DashboardGradesPage() {
 
   const bareme = defaultCoefficient != null && defaultCoefficient > 0 ? defaultCoefficient : null;
 
-  async function applyEvalMode(mode: "LEVEL" | "FREQUENCY") {
-    if (!subjectId) return;
-    setEvalMode(mode);
-    try {
-      await fetchWithAuth(`${API_BASE}/subjects/${subjectId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ preschool_eval: mode }),
-      });
-    } catch {
-      /* the local toggle still applies for this session */
-    }
-  }
-
   const isPreschool = selectedClass?.is_preschool ?? false;
   const canLoadForm = academicYearId && classId && roomId && subjectId && periodId;
   const isTeacher = isTeacherRole(currentUserRole);
   const classesForSaisie = isTeacher ? teacherClasses : classes;
   const subjectsForSaisie = isTeacher ? teacherSubjectsInClass : classSubjectsForSaisie;
-  const subjectName = subjectsForSaisie.find((s) => s.id === subjectId)?.name ?? subjects.find((s) => s.id === subjectId)?.name ?? "";
+  const preschoolNav = useMemo(() => preschoolBlocks(subjectsForSaisie), [subjectsForSaisie]);
+  const activePreschoolBlock = preschoolNav.find((block) => block.section === preschoolBlock) ?? null;
+  const activePreschoolCompetency =
+    activePreschoolBlock?.competencies.find((item) => item.key === preschoolCompetency) ?? null;
+  const pickedSubject = subjectsForSaisie.find((s) => s.id === subjectId) ?? subjects.find((s) => s.id === subjectId);
+  const subjectName = pickedSubject
+    ? pickedSubject.preschool_group
+      ? `${pickedSubject.preschool_group} — ${pickedSubject.name}`
+      : pickedSubject.name
+    : "";
   const periodName = periods.find((p) => p.id === periodId)?.name ?? "";
 
   if (loading) {
@@ -755,6 +822,67 @@ export function DashboardGradesPage() {
               ))}
             </select>
           </label>
+          {isPreschool ? (
+            <>
+              <label className="block space-y-1.5">
+                <span className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">Bloc</span>
+                <select
+                  value={preschoolBlock}
+                  onChange={(e) => {
+                    setPreschoolBlock(e.target.value);
+                    setPreschoolCompetency("");
+                    setPreschoolItem("");
+                    setSubjectId("");
+                  }}
+                  className={FIELD}
+                  disabled={!classId}
+                >
+                  <option value="">{classId ? "Choisir un bloc" : "Choisissez une classe"}</option>
+                  {preschoolNav.map((block) => (
+                    <option key={block.section} value={block.section}>{block.section}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1.5">
+                <span className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">Compétence</span>
+                <select
+                  value={preschoolCompetency}
+                  onChange={(e) => {
+                    const key = e.target.value;
+                    setPreschoolCompetency(key);
+                    setPreschoolItem("");
+                    const competency = activePreschoolBlock?.competencies.find((item) => item.key === key);
+                    setSubjectId(competency?.subjectId ?? "");
+                  }}
+                  className={FIELD}
+                  disabled={!preschoolBlock}
+                >
+                  <option value="">{preschoolBlock ? "Choisir une compétence" : "Choisissez un bloc"}</option>
+                  {activePreschoolBlock?.competencies.map((item) => (
+                    <option key={item.key} value={item.key}>{item.label}</option>
+                  ))}
+                </select>
+              </label>
+              {activePreschoolCompetency && activePreschoolCompetency.items.length > 0 ? (
+                <label className="block space-y-1.5">
+                  <span className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">Élément</span>
+                  <select
+                    value={preschoolItem}
+                    onChange={(e) => {
+                      setPreschoolItem(e.target.value);
+                      setSubjectId(e.target.value);
+                    }}
+                    className={FIELD}
+                  >
+                    <option value="">Choisir l&apos;élément à évaluer</option>
+                    {activePreschoolCompetency.items.map((item) => (
+                      <option key={item.id} value={item.id}>{item.name}</option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+            </>
+          ) : (
           <label className="block space-y-1.5">
             <span className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">Matière</span>
             <select
@@ -773,6 +901,7 @@ export function DashboardGradesPage() {
               )}
             </select>
           </label>
+          )}
           <label className="block space-y-1.5">
             <span className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">Période</span>
             <select
@@ -802,26 +931,9 @@ export function DashboardGradesPage() {
                     {teacher ? ` · ${teacher.name}` : ""}
                   </p>
                   {isPreschool ? (
-                    <div className="inline-flex rounded-full bg-white p-1 ring-1 ring-slate-200">
-                      <button
-                        type="button"
-                        onClick={() => void applyEvalMode(PRESCHOOL_EVAL_LEVEL)}
-                        className={`rounded-full px-3 py-1 text-xs font-medium ${
-                          evalMode === "LEVEL" ? "bg-teal-700 text-white" : "text-slate-600"
-                        }`}
-                      >
-                        Niveau
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void applyEvalMode(PRESCHOOL_EVAL_FREQUENCY)}
-                        className={`rounded-full px-3 py-1 text-xs font-medium ${
-                          evalMode === "FREQUENCY" ? "bg-teal-700 text-white" : "text-slate-600"
-                        }`}
-                      >
-                        Fréquence
-                      </button>
-                    </div>
+                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
+                      {evalMode === "FREQUENCY" ? "Fréquence · TJ SO PF JA" : "Niveau · EX TB B AB"}
+                    </span>
                   ) : null}
                 </div>
                 {canEditGrades ? (
@@ -960,17 +1072,16 @@ export function DashboardGradesPage() {
                             <td className="px-4 py-3 font-medium text-slate-900">{r.student_name}</td>
                             <td className="px-4 py-2">
                               <div className="flex items-center gap-1.5">
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  value={r.grade_value ?? ""}
-                                  onChange={(e) => {
-                                    const v = e.target.value;
-                                    setRows((prev) => prev.map((row) => row.student_id === r.student_id ? { ...row, grade_value: v === "" ? null : parseFloat(v) } : row));
-                                  }}
-                                  className="w-full border border-[var(--app-border)] rounded px-2 py-1.5 text-sm disabled:bg-slate-50 disabled:cursor-not-allowed"
+                                <GradePointsInput
+                                  value={r.grade_value}
                                   disabled={!canEditGrades || bareme == null}
+                                  onValue={(grade_value) =>
+                                    setRows((prev) =>
+                                      prev.map((row) =>
+                                        row.student_id === r.student_id ? { ...row, grade_value } : row,
+                                      ),
+                                    )
+                                  }
                                 />
                                 <span className="text-slate-500 text-sm whitespace-nowrap">/ {bareme ?? "—"}</span>
                               </div>

@@ -457,6 +457,18 @@ export type ExamResults = {
       has_grade?: boolean;
     }[];
   }[];
+  bulletin?: { average: number | null; place: number | null; ranked_count: number } | null;
+  preschool_carnet?: {
+    periods: { id: string; name: string }[];
+    blocks: {
+      section: string;
+      rows: {
+        competency: string;
+        item: string | null;
+        periods: { period_id: string; label: string | null }[];
+      }[];
+    }[];
+  } | null;
 };
 
 export type ScheduleSlot = {
@@ -1247,7 +1259,7 @@ export async function saveAttendanceBulk(
 
 export type AcademicYear = { id: string; name: string };
 export type PeriodItem = { id: string; name: string; order_index?: number; scope?: string };
-export type SubjectItem = { id: string; name: string };
+export type SubjectItem = { id: string; name: string; section?: string | null; preschool_group?: string | null; preschool_eval?: 'LEVEL' | 'FREQUENCY' | string | null };
 
 export type GradeFormRow = {
   student_id: string;
@@ -1603,6 +1615,7 @@ export async function getPaymentTransactions(params?: {
   academic_year?: string;
   class_id?: string;
   student_id?: string;
+  q?: string;
   limit?: number;
   offset?: number;
 }): Promise<{ transactions: PaymentTransaction[]; has_more: boolean }> {
@@ -1611,6 +1624,7 @@ export async function getPaymentTransactions(params?: {
       academic_year: params?.academic_year,
       class_id: params?.class_id,
       student_id: params?.student_id,
+      q: params?.q,
       limit: params?.limit ?? 40,
       offset: params?.offset ?? 0,
     },

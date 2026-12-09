@@ -565,9 +565,42 @@ export function StudentFicheScreen({ navigation, route }: Props) {
 
           {detailTab === 'carnet' ? (
             grades?.subjects?.length ? (
-              <CarnetTable grades={grades} />
+              <>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailTitle}>
+                    Moyenne générale{' '}
+                    {grades.bulletin?.average != null ? `${grades.bulletin.average.toFixed(2)} /10` : '—'}
+                  </Text>
+                  <Text style={styles.detailMeta}>
+                    {grades.bulletin?.place != null
+                      ? `Place : ${grades.bulletin.place === 1 ? '1er' : `${grades.bulletin.place}e`} sur ${grades.bulletin.ranked_count}`
+                      : 'Place : —'}
+                  </Text>
+                </View>
+                <CarnetTable grades={grades} />
+              </>
+            ) : grades?.preschool_carnet?.blocks?.length ? (
+              grades.preschool_carnet.blocks.map((block) => (
+                <View key={block.section} style={styles.detailRow}>
+                  <Text style={styles.detailTitle}>{block.section}</Text>
+                  {block.rows.map((row) => (
+                    <Text key={`${row.competency}-${row.item ?? ''}`} style={styles.detailMeta}>
+                      {row.item ? `${row.competency} — ${row.item}` : row.competency}
+                      {' · '}
+                      {row.periods
+                        .map((period) => {
+                          const name =
+                            grades.preschool_carnet?.periods.find((item) => item.id === period.period_id)?.name ??
+                            '';
+                          return `${name}: ${period.label ?? '—'}`;
+                        })
+                        .join(' · ')}
+                    </Text>
+                  ))}
+                </View>
+              ))
             ) : (
-              <Text style={styles.emptyLine}>—</Text>
+              <Text style={styles.emptyLine}>Aucune note pour cette année</Text>
             )
           ) : null}
 

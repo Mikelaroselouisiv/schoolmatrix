@@ -24,9 +24,13 @@ export class Subject {
   @Column({ type: 'varchar', length: 32, default: 'PRIMAIRE' })
   audience: string;
 
-  /** Rubrique du bulletin (préscolaire). */
+  /** Grand bloc du bulletin (préscolaire). */
   @Column({ type: 'varchar', length: 128, nullable: true })
   section: string | null;
+
+  /** Compétence dans le bloc, quand l'élément noté est plus fin (une forme, une couleur…). */
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  preschool_group: string | null;
 
   /** LEVEL = EX / TB / B / AB. FREQUENCY = TJ / SO / PF / JA. */
   @Column({ type: 'varchar', length: 20, default: 'LEVEL' })

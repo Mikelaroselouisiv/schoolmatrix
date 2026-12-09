@@ -92,6 +92,18 @@ type ExamResults = {
   academic_year_name: string | null;
   periods: { id: string; name: string; order_index: number }[];
   subjects: GradeSubject[];
+  bulletin?: { average: number | null; place: number | null; ranked_count: number } | null;
+  preschool_carnet?: {
+    periods: { id: string; name: string; order_index: number }[];
+    blocks: {
+      section: string;
+      rows: {
+        competency: string;
+        item: string | null;
+        periods: { period_id: string; label: string | null }[];
+      }[];
+    }[];
+  } | null;
 };
 
 type FormationStudent = {
@@ -2031,7 +2043,13 @@ export function DashboardFicheElevePage() {
                             title: "Résultat",
                             lines: [
                               ...(formationDecision?.average != null
-                                ? [`Moyenne générale /10 : ${Number(formationDecision.average).toFixed(2)}`]
+                                ? [`Moyenne enregistrée /10 : ${Number(formationDecision.average).toFixed(2)}`]
+                                : []),
+                              ...(examResults.bulletin?.average != null
+                                ? [`Moyenne générale /10 : ${examResults.bulletin.average.toFixed(2)}`]
+                                : []),
+                              ...(examResults.bulletin?.place != null
+                                ? [`Place : ${examResults.bulletin.place === 1 ? "1er" : `${examResults.bulletin.place}e`} sur ${examResults.bulletin.ranked_count}`]
                                 : []),
                               ...(formationDecision?.decision
                                 ? [`Décision : ${DECISION_LABELS[formationDecision.decision] ?? formationDecision.decision}`]
@@ -2059,6 +2077,24 @@ export function DashboardFicheElevePage() {
               </div>
             </div>
             <div className="p-4 overflow-auto max-h-[70vh]">
+              {examResults?.bulletin && examResults.subjects?.length ? (
+                <div className="mb-5 flex flex-wrap gap-8 rounded-xl bg-slate-50 px-4 py-4">
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Moyenne générale</div>
+                    <div className="text-2xl font-bold text-slate-900">
+                      {examResults.bulletin.average != null ? `${examResults.bulletin.average.toFixed(2)} /10` : "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Place</div>
+                    <div className="text-2xl font-bold text-slate-900">
+                      {examResults.bulletin.place != null
+                        ? `${examResults.bulletin.place === 1 ? "1er" : `${examResults.bulletin.place}e`} sur ${examResults.bulletin.ranked_count}`
+                        : "—"}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
               {examResults && examResults.subjects?.length > 0 ? (
                 <div className="space-y-4">
                   <table className="w-full text-sm border-collapse min-w-[600px]">
@@ -2177,6 +2213,36 @@ export function DashboardFicheElevePage() {
                       </div>
                     )}
                   </div>
+                </div>
+              ) : examResults?.preschool_carnet?.blocks?.length ? (
+                <div className="space-y-6">
+                  {examResults.preschool_carnet.blocks.map((block) => (
+                    <div key={block.section}>
+                      <h3 className="mb-2 text-sm font-semibold text-slate-900">{block.section}</h3>
+                      <table className="w-full text-sm border-collapse">
+                        <thead>
+                          <tr>
+                            <th className="text-left py-2 px-2 font-medium text-slate-700 border-b">Compétence</th>
+                            {examResults.preschool_carnet?.periods.map((period) => (
+                              <th key={period.id} className="py-2 px-2 font-medium text-slate-700 border-b text-center">{period.name}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {block.rows.map((row) => (
+                            <tr key={`${row.competency}-${row.item ?? ""}`} className="border-b border-[var(--app-border)]">
+                              <td className="py-2 px-2 text-slate-900">
+                                {row.item ? `${row.competency} — ${row.item}` : row.competency}
+                              </td>
+                              {row.periods.map((period) => (
+                                <td key={period.period_id} className="py-2 px-2 text-center">{period.label ?? "—"}</td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <p className="text-slate-500 text-sm">Aucune note pour cette année. Sélectionnez une autre année ou assurez-vous que les notes sont saisies.</p>

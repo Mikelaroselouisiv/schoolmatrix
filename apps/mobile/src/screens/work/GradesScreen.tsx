@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -34,7 +34,6 @@ import {
   getTeacherClasses,
   getTeacherSubjectsInClass,
   saveGrades,
-  setSubjectPreschoolEval,
   type AcademicYear,
   type ClassItem,
   type GradeFormRow,
@@ -46,19 +45,19 @@ import type { WorkStackParamList } from '../../navigation/types';
 import { AccessDenied, useCanAccess } from '../../lib/access';
 import { isTeacherRole } from '../../lib/permissions';
 import {
-  PRESCHOOL_EVAL_FREQUENCY,
   PRESCHOOL_EVAL_LEVEL,
   PRESCHOOL_FREQUENCIES,
   PRESCHOOL_LEVELS,
   YEAR_END_DECISIONS,
 } from '../../lib/preschoolScale';
 import { periodScopeFromLevel } from '../../lib/educationLevels';
+import { preschoolBlocks } from '../../lib/preschoolNav';
 import { useLatestRequest } from '../../lib/latestRequest';
 import { useGradeEntryDraft, type GradeDraftScope } from '../../lib/gradeDraft';
 
 type Props = NativeStackScreenProps<WorkStackParamList, 'Grades'>;
 
-type PickerKind = 'year' | 'class' | 'subject' | 'period' | null;
+type PickerKind = 'year' | 'class' | 'subject' | 'period' | 'block' | 'skill' | 'item' | null;
 
 const TONE: Record<string, { ink: string; wash: string }> = {
   EXCELLENT: { ink: '#3F6212', wash: '#F3F7EA' },
@@ -101,6 +100,9 @@ export function GradesScreen({}: Props) {
   const [yearId, setYearId] = useState(context?.academic_year?.id || '');
   const [classId, setClassId] = useState('');
   const [subjectId, setSubjectId] = useState('');
+  const [preschoolBlock, setPreschoolBlock] = useState('');
+  const [preschoolSkill, setPreschoolSkill] = useState('');
+  const [preschoolItem, setPreschoolItem] = useState('');
   const [periodId, setPeriodId] = useState('');
 
   const [rows, setRows] = useState<GradeFormRow[]>([]);
@@ -224,7 +226,11 @@ export function GradesScreen({}: Props) {
           : await getClassSubjects(classId);
         if (cancelled) return;
         setSubjects(list);
-        setSubjectId(list[0]?.id || '');
+        const preschoolClass = isPreschool;
+        setPreschoolBlock('');
+        setPreschoolSkill('');
+        setPreschoolItem('');
+        setSubjectId(preschoolClass ? '' : list[0]?.id || '');
       } catch {
         if (!cancelled) setSubjects([]);
       }
@@ -232,7 +238,7 @@ export function GradesScreen({}: Props) {
     return () => {
       cancelled = true;
     };
-  }, [classId, isTeacher]);
+  }, [classId, isTeacher, isPreschool]);
 
   const loadForm = useCallback(async () => {
     gradeDraft.hold();
@@ -375,9 +381,17 @@ export function GradesScreen({}: Props) {
     }
   }
 
+  const preschoolNav = useMemo(() => (isPreschool ? preschoolBlocks(subjects) : []), [isPreschool, subjects]);
+  const activePreschoolBlock = preschoolNav.find((block) => block.section === preschoolBlock) ?? null;
+  const activePreschoolSkill =
+    activePreschoolBlock?.competencies.find((item) => item.key === preschoolSkill) ?? null;
   const yearLabel = years.find((y) => y.id === yearId)?.name || 'Année';
   const classLabel = selectedClass?.name || 'Classe';
-  const subjectLabel = subjects.find((s) => s.id === subjectId)?.name || 'Matière';
+  const subjectLabel = (() => {
+    const subject = subjects.find((s) => s.id === subjectId);
+    if (!subject) return 'Matière';
+    return subject.preschool_group ? `${subject.preschool_group} — ${subject.name}` : subject.name;
+  })();
   const periodLabel = periods.find((p) => p.id === periodId)?.name || 'Contrôle';
 
   const pickerItems = useMemo(() => {
@@ -387,15 +401,43 @@ export function GradesScreen({}: Props) {
         id: c.id,
         label: c.is_preschool ? `${c.name} (préscolaire)` : c.name,
       }));
-    if (picker === 'subject') return subjects.map((s) => ({ id: s.id, label: s.name }));
+    if (picker === 'block') return preschoolNav.map((block) => ({ id: block.section, label: block.section }));
+    if (picker === 'skill') {
+      return (activePreschoolBlock?.competencies ?? []).map((item) => ({ id: item.key, label: item.label }));
+    }
+    if (picker === 'item') {
+      return (activePreschoolSkill?.items ?? []).map((item) => ({ id: item.id, label: item.name }));
+    }
+    if (picker === 'subject') {
+      return subjects.map((s) => ({
+        id: s.id,
+        label: s.section ? `${s.section} — ${s.name}` : s.name,
+      }));
+    }
     if (picker === 'period') return periods.map((p) => ({ id: p.id, label: p.name }));
     return [];
-  }, [picker, years, classes, subjects, periods]);
+  }, [picker, years, classes, subjects, periods, preschoolNav, activePreschoolBlock, activePreschoolSkill]);
 
   function onPick(id: string) {
     if (picker === 'year') setYearId(id);
     if (picker === 'class') setClassId(id);
     if (picker === 'subject') setSubjectId(id);
+    if (picker === 'block') {
+      setPreschoolBlock(id);
+      setPreschoolSkill('');
+      setPreschoolItem('');
+      setSubjectId('');
+    }
+    if (picker === 'skill') {
+      setPreschoolSkill(id);
+      setPreschoolItem('');
+      const competency = activePreschoolBlock?.competencies.find((item) => item.key === id);
+      setSubjectId(competency?.subjectId ?? '');
+    }
+    if (picker === 'item') {
+      setPreschoolItem(id);
+      setSubjectId(id);
+    }
     if (picker === 'period') setPeriodId(id);
     setPicker(null);
   }
@@ -426,7 +468,19 @@ export function GradesScreen({}: Props) {
         ? 'Choisissez une période'
         : 'Choisissez une année';
   const selectedPickerId =
-    picker === 'year' ? yearId : picker === 'class' ? classId : picker === 'subject' ? subjectId : periodId;
+    picker === 'year'
+      ? yearId
+      : picker === 'class'
+        ? classId
+        : picker === 'block'
+          ? preschoolBlock
+          : picker === 'skill'
+            ? preschoolSkill
+            : picker === 'item'
+              ? preschoolItem
+              : picker === 'subject'
+                ? subjectId
+                : periodId;
 
   return (
     <Screen style={{ paddingHorizontal: 0, paddingBottom: 0 }}>
@@ -464,7 +518,29 @@ export function GradesScreen({}: Props) {
               />
             </View>
 
-            {subjects.length > 1 ? (
+            {isPreschool ? (
+              <View style={styles.filters}>
+                <SelectChip
+                  label="Bloc"
+                  value={preschoolBlock || 'Choisir'}
+                  onPress={() => setPicker('block')}
+                  disabled={preschoolNav.length === 0}
+                />
+                <SelectChip
+                  label="Compétence"
+                  value={activePreschoolSkill?.label || 'Choisir'}
+                  onPress={() => setPicker('skill')}
+                  disabled={!activePreschoolBlock}
+                />
+                {activePreschoolSkill && activePreschoolSkill.items.length > 0 ? (
+                  <SelectChip
+                    label="Élément"
+                    value={activePreschoolSkill.items.find((item) => item.id === preschoolItem)?.name || 'Choisir'}
+                    onPress={() => setPicker('item')}
+                  />
+                ) : null}
+              </View>
+            ) : subjects.length > 1 ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillRow}>
                 {subjects.map((item) => {
                   const on = item.id === subjectId;
@@ -487,12 +563,36 @@ export function GradesScreen({}: Props) {
           <View style={styles.filters}>
             <SelectChip label="Année" value={yearLabel} onPress={() => setPicker('year')} />
             <SelectChip label="Classe" value={classLabel} onPress={() => setPicker('class')} />
+            {isPreschool ? (
+              <>
+                <SelectChip
+                  label="Bloc"
+                  value={preschoolBlock || 'Choisir'}
+                  onPress={() => setPicker('block')}
+                  disabled={!classId || preschoolNav.length === 0}
+                />
+                <SelectChip
+                  label="Compétence"
+                  value={activePreschoolSkill?.label || 'Choisir'}
+                  onPress={() => setPicker('skill')}
+                  disabled={!activePreschoolBlock}
+                />
+                {activePreschoolSkill && activePreschoolSkill.items.length > 0 ? (
+                  <SelectChip
+                    label="Élément"
+                    value={activePreschoolSkill.items.find((item) => item.id === preschoolItem)?.name || 'Choisir'}
+                    onPress={() => setPicker('item')}
+                  />
+                ) : null}
+              </>
+            ) : (
             <SelectChip
               label="Matière"
               value={subjectLabel}
               onPress={() => setPicker('subject')}
               disabled={!classId}
             />
+            )}
             <SelectChip label="Contrôle" value={periodLabel} onPress={() => setPicker('period')} />
           </View>
         )}
@@ -505,34 +605,9 @@ export function GradesScreen({}: Props) {
         ) : null}
 
         {isPreschool ? (
-          <View style={styles.modeWrap}>
-            <Pressable
-              onPress={() => {
-                setEvalMode(PRESCHOOL_EVAL_LEVEL);
-                if (subjectId) void setSubjectPreschoolEval(subjectId, PRESCHOOL_EVAL_LEVEL);
-              }}
-              style={[
-                styles.modeChip,
-                evalMode === 'LEVEL' && { backgroundColor: theme.accent, borderColor: theme.accent },
-              ]}
-            >
-              <Text style={[styles.modeText, evalMode === 'LEVEL' && styles.modeTextOn]}>Niveau</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setEvalMode(PRESCHOOL_EVAL_FREQUENCY);
-                if (subjectId) void setSubjectPreschoolEval(subjectId, PRESCHOOL_EVAL_FREQUENCY);
-              }}
-              style={[
-                styles.modeChip,
-                evalMode === 'FREQUENCY' && { backgroundColor: theme.accent, borderColor: theme.accent },
-              ]}
-            >
-              <Text style={[styles.modeText, evalMode === 'FREQUENCY' && styles.modeTextOn]}>
-                Fréquence
-              </Text>
-            </Pressable>
-          </View>
+          <Text style={styles.lockText}>
+            {evalMode === 'FREQUENCY' ? 'Fréquence · TJ, SO, PF, JA' : 'Niveau · EX, TB, B, AB'}
+          </Text>
         ) : null}
 
         {!canEdit && ready ? (
@@ -637,9 +712,15 @@ export function GradesScreen({}: Props) {
                   ? 'Année'
                   : picker === 'class'
                     ? 'Classe'
-                    : picker === 'subject'
-                      ? 'Matière'
-                      : 'Contrôle'}
+                    : picker === 'block'
+                      ? 'Bloc'
+                      : picker === 'skill'
+                        ? 'Compétence'
+                        : picker === 'item'
+                          ? 'Élément'
+                          : picker === 'subject'
+                            ? 'Matière'
+                            : 'Contrôle'}
               </Text>
               <Pressable onPress={() => setPicker(null)} hitSlop={12}>
                 <Text style={styles.modalClose}>Fermer</Text>
@@ -695,6 +776,13 @@ function SelectChip({
   );
 }
 
+function decimalDraft(raw: string): string {
+  const cleaned = raw.replace(',', '.').replace(/[^0-9.]/g, '');
+  const dot = cleaned.indexOf('.');
+  if (dot < 0) return cleaned;
+  return `${cleaned.slice(0, dot + 1)}${cleaned.slice(dot + 1).replace(/\./g, '').slice(0, 2)}`;
+}
+
 function StandardRow({
   row,
   editable,
@@ -707,6 +795,12 @@ function StandardRow({
   onChange: (row: GradeFormRow) => void;
 }) {
   const filled = row.grade_value != null;
+  const [text, setText] = useState(row.grade_value == null ? '' : String(row.grade_value));
+  const focused = useRef(false);
+  useEffect(() => {
+    if (focused.current) return;
+    setText(row.grade_value == null ? '' : String(row.grade_value));
+  }, [row.grade_value]);
   return (
     <View style={styles.card}>
       <View style={styles.cardHead}>
@@ -723,14 +817,36 @@ function StandardRow({
           <TextInput
             editable={editable}
             keyboardType="decimal-pad"
-            value={row.grade_value == null ? '' : String(row.grade_value)}
-            onChangeText={(t) => {
-              const cleaned = t.replace(',', '.');
-              const num = cleaned.trim() === '' ? null : Number(cleaned);
-              onChange({
-                ...row,
-                grade_value: num != null && !Number.isNaN(num) ? num : null,
-              });
+            value={text}
+            onFocus={() => {
+              focused.current = true;
+            }}
+            onBlur={() => {
+              focused.current = false;
+              if (text === '' || text === '.') {
+                onChange({ ...row, grade_value: null });
+                setText('');
+                return;
+              }
+              const n = Number(text.endsWith('.') ? text.slice(0, -1) : text);
+              if (Number.isNaN(n)) {
+                onChange({ ...row, grade_value: null });
+                setText('');
+                return;
+              }
+              onChange({ ...row, grade_value: n });
+              setText(String(n));
+            }}
+            onChangeText={(raw) => {
+              const next = decimalDraft(raw);
+              setText(next);
+              if (next === '' || next === '.') {
+                onChange({ ...row, grade_value: null });
+                return;
+              }
+              if (next.endsWith('.')) return;
+              const num = Number(next);
+              if (!Number.isNaN(num)) onChange({ ...row, grade_value: num });
             }}
             placeholder="—"
             placeholderTextColor={colors.textMuted}

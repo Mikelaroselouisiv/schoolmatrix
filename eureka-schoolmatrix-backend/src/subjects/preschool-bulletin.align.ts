@@ -181,7 +181,7 @@ export function preschoolBulletinAlignSql(): string[] {
       JOIN subject s ON s.id = ANY (${idArray})
       WHERE c.level = 'PRESCOLAIRE'
         AND c.active = true
-      ON CONFLICT ON CONSTRAINT "UQ_class_subject" DO NOTHING
+      ON CONFLICT (class_id, subject_id) DO NOTHING
     `,
     `
       INSERT INTO teacher_class_subject
@@ -198,7 +198,7 @@ export function preschoolBulletinAlignSql(): string[] {
         now()
       FROM preschool_assign_pair p
       JOIN subject s ON s.id = ANY (${idArray})
-      ON CONFLICT ON CONSTRAINT "UQ_teacher_class_subject_room" DO NOTHING
+      ON CONFLICT (teacher_id, class_id, subject_id, room_id) DO NOTHING
     `,
     `
       INSERT INTO teacher_subject (id, teacher_id, subject_id, created_at, updated_at)
@@ -210,7 +210,7 @@ export function preschoolBulletinAlignSql(): string[] {
         now()
       FROM (SELECT DISTINCT teacher_id FROM preschool_assign_pair) p
       JOIN subject s ON s.id = ANY (${idArray})
-      ON CONFLICT ON CONSTRAINT "UQ_teacher_subject" DO NOTHING
+      ON CONFLICT (teacher_id, subject_id) DO NOTHING
     `,
     `DROP TABLE IF EXISTS preschool_assign_pair`,
   ];

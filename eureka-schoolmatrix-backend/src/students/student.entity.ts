@@ -69,9 +69,10 @@ export class Student {
   @Column({ type: 'varchar', length: 50, nullable: true })
   responsible_phone: string;
 
-  @ManyToOne(() => Class, (cls) => cls.students, { nullable: false })
+  /** Null pour un ancien élève dont la classe a été retirée. */
+  @ManyToOne(() => Class, (cls) => cls.students, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'class_id' })
-  class: Class;
+  class: Class | null;
 
   /** Salle / groupe (ex. 1ère année 2) — effectif limité par room.capacity. */
   @ManyToOne(() => Room, (room) => room.students, {

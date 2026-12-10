@@ -356,7 +356,8 @@ export class FormationClasseService {
 
     let created = 0;
     for (const s of students) {
-      if (!s.class?.id || s.archived_at) continue;
+      const classId = s.class?.id;
+      if (!classId || s.archived_at) continue;
       const existing = await this.assignmentRepo.findOne({
         where: { student: { id: s.id }, academic_year: { id: academicYearId } },
         relations: ['class'],
@@ -365,9 +366,9 @@ export class FormationClasseService {
         if (
           currentYearId &&
           academicYearId === currentYearId &&
-          existing.class?.id !== s.class.id
+          existing.class?.id !== classId
         ) {
-          existing.class = { id: s.class.id } as Class;
+          existing.class = { id: classId } as Class;
           await this.assignmentRepo.save(existing);
         }
         continue;
@@ -376,7 +377,7 @@ export class FormationClasseService {
       const a = this.assignmentRepo.create({
         student: { id: s.id },
         academic_year: { id: academicYearId },
-        class: { id: s.class.id },
+        class: { id: classId },
         decision: null,
         average: null,
       });

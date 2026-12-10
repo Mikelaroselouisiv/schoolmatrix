@@ -133,10 +133,12 @@ export class EconomatService {
   async getAmountDueForStudent(studentId: string, academicYear: string, serviceId: string): Promise<number> {
     const student = await this.studentRepo.findOne({ where: { id: studentId }, relations: ['class'] });
     if (!student) throw new NotFoundException('Student not found');
+    const classId = student.class?.id;
+    if (!classId) return 0;
     const classFee = await this.classFeeRepo.findOne({
       where: {
         academic_year: academicYear,
-        class: { id: student.class.id },
+        class: { id: classId },
         service: { id: serviceId },
       },
       relations: ['service'],

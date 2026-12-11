@@ -14,6 +14,7 @@ export type GradeDraftScope = {
   classId: string;
   subjectId: string;
   periodId: string;
+  roomId?: string;
 };
 
 type StandardLike = {
@@ -63,7 +64,7 @@ type Snapshot = {
 };
 
 function scopeKey(scope: GradeDraftScope) {
-  return `${PREFIX}${scope.userId}:${scope.academicYearId}:${scope.classId}:${scope.subjectId}:${scope.periodId}`;
+  return `${PREFIX}${scope.userId}:${scope.academicYearId}:${scope.classId}:${scope.subjectId}:${scope.periodId}:${scope.roomId || ''}`;
 }
 
 function finiteOrNull(value: number | null | undefined): number | null {

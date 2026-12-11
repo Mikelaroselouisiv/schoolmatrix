@@ -1500,6 +1500,7 @@ export async function getGradesFormData(params: {
   class_id: string;
   subject_id: string;
   period_id: string;
+  room_id?: string;
   preschool?: boolean;
 }): Promise<{
   rows: GradeFormRow[] | PreschoolGradeRow[];
@@ -1516,6 +1517,7 @@ export async function getGradesFormData(params: {
       class_id: params.class_id,
       subject_id: params.subject_id,
       period_id: params.period_id,
+      room_id: params.room_id || undefined,
     },
   });
   const payload = data as {

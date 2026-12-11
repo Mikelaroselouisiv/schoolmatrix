@@ -31,6 +31,7 @@ import {
   getClasses,
   getGradesFormData,
   getPeriods,
+  getRooms,
   getTeacherClasses,
   getTeacherSubjectsInClass,
   saveGrades,
@@ -39,6 +40,7 @@ import {
   type GradeFormRow,
   type PeriodItem,
   type PreschoolGradeRow,
+  type RoomItem,
   type SubjectItem,
 } from '../../services/api';
 import type { WorkStackParamList } from '../../navigation/types';
@@ -57,7 +59,7 @@ import { useGradeEntryDraft, type GradeDraftScope } from '../../lib/gradeDraft';
 
 type Props = NativeStackScreenProps<WorkStackParamList, 'Grades'>;
 
-type PickerKind = 'year' | 'class' | 'subject' | 'period' | 'block' | 'skill' | 'item' | null;
+type PickerKind = 'year' | 'class' | 'room' | 'subject' | 'period' | 'block' | 'skill' | 'item' | null;
 
 const TONE: Record<string, { ink: string; wash: string }> = {
   EXCELLENT: { ink: '#3F6212', wash: '#F3F7EA' },
@@ -94,11 +96,13 @@ export function GradesScreen({}: Props) {
 
   const [years, setYears] = useState<AcademicYear[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [rooms, setRooms] = useState<RoomItem[]>([]);
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [periods, setPeriods] = useState<PeriodItem[]>([]);
 
   const [yearId, setYearId] = useState(context?.academic_year?.id || '');
   const [classId, setClassId] = useState('');
+  const [roomId, setRoomId] = useState('');
   const [subjectId, setSubjectId] = useState('');
   const [preschoolBlock, setPreschoolBlock] = useState('');
   const [preschoolSkill, setPreschoolSkill] = useState('');
@@ -124,13 +128,14 @@ export function GradesScreen({}: Props) {
   const isPreschool = !!selectedClass?.is_preschool;
   const draftUserId = String(user?.id ?? user?.userId ?? '');
   const draftScope: GradeDraftScope | null =
-    draftUserId && yearId && classId && subjectId && periodId
+    draftUserId && yearId && classId && subjectId && periodId && (isTeacher || roomId)
       ? {
           userId: draftUserId,
           academicYearId: yearId,
           classId,
           subjectId,
           periodId,
+          roomId: isTeacher ? undefined : roomId,
         }
       : null;
   const gradeDraft = useGradeEntryDraft({
@@ -240,9 +245,32 @@ export function GradesScreen({}: Props) {
     };
   }, [classId, isTeacher, isPreschool]);
 
+  useEffect(() => {
+    if (isTeacher) return;
+    setRoomId('');
+    setRooms([]);
+    if (!classId) return;
+    let cancelled = false;
+    getRooms(classId)
+      .then((list) => {
+        if (cancelled) return;
+        const next = list
+          .filter((room) => room.active !== false && (!room.class_id || room.class_id === classId))
+          .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+        setRooms(next);
+        if (next.length === 1) setRoomId(next[0].id);
+      })
+      .catch(() => {
+        if (!cancelled) setRooms([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [classId, isTeacher]);
+
   const loadForm = useCallback(async () => {
     gradeDraft.hold();
-    if (!yearId || !classId || !subjectId || !periodId) {
+    if (!yearId || !classId || !subjectId || !periodId || (!isTeacher && !roomId)) {
       setRows([]);
       setPreschoolRows([]);
       return;
@@ -255,6 +283,7 @@ export function GradesScreen({}: Props) {
           classId,
           subjectId,
           periodId,
+          roomId: isTeacher ? undefined : roomId,
         }
       : null;
     setFormLoading(true);
@@ -266,6 +295,7 @@ export function GradesScreen({}: Props) {
         class_id: classId,
         subject_id: subjectId,
         period_id: periodId,
+        room_id: isTeacher ? undefined : roomId,
         preschool: isPreschool,
       });
       if (!still()) return;
@@ -306,14 +336,14 @@ export function GradesScreen({}: Props) {
     } finally {
       if (still()) setFormLoading(false);
     }
-  }, [yearId, classId, subjectId, periodId, isPreschool, latestForm, draftUserId, gradeDraft.hold, gradeDraft.capture]);
+  }, [yearId, classId, roomId, subjectId, periodId, isTeacher, isPreschool, latestForm, draftUserId, gradeDraft.hold, gradeDraft.capture]);
 
   useEffect(() => {
     void loadForm();
   }, [loadForm]);
 
   async function handleSave() {
-    if (!canEdit || !yearId || !classId || !subjectId || !periodId) return;
+    if (!canEdit || !yearId || !classId || !subjectId || !periodId || (!isTeacher && !roomId)) return;
     const scope: GradeDraftScope | null = draftUserId
       ? {
           userId: draftUserId,
@@ -321,6 +351,7 @@ export function GradesScreen({}: Props) {
           classId,
           subjectId,
           periodId,
+          roomId: isTeacher ? undefined : roomId,
         }
       : null;
     setSaving(true);
@@ -393,6 +424,7 @@ export function GradesScreen({}: Props) {
     return subject.preschool_group ? `${subject.preschool_group} — ${subject.name}` : subject.name;
   })();
   const periodLabel = periods.find((p) => p.id === periodId)?.name || 'Contrôle';
+  const roomLabel = rooms.find((room) => room.id === roomId)?.name || 'Choisir';
 
   const pickerItems = useMemo(() => {
     if (picker === 'year') return years.map((y) => ({ id: y.id, label: y.name }));
@@ -401,6 +433,7 @@ export function GradesScreen({}: Props) {
         id: c.id,
         label: c.is_preschool ? `${c.name} (préscolaire)` : c.name,
       }));
+    if (picker === 'room') return rooms.map((room) => ({ id: room.id, label: room.name }));
     if (picker === 'block') return preschoolNav.map((block) => ({ id: block.section, label: block.section }));
     if (picker === 'skill') {
       return (activePreschoolBlock?.competencies ?? []).map((item) => ({ id: item.key, label: item.label }));
@@ -416,11 +449,12 @@ export function GradesScreen({}: Props) {
     }
     if (picker === 'period') return periods.map((p) => ({ id: p.id, label: p.name }));
     return [];
-  }, [picker, years, classes, subjects, periods, preschoolNav, activePreschoolBlock, activePreschoolSkill]);
+  }, [picker, years, classes, rooms, subjects, periods, preschoolNav, activePreschoolBlock, activePreschoolSkill]);
 
   function onPick(id: string) {
     if (picker === 'year') setYearId(id);
     if (picker === 'class') setClassId(id);
+    if (picker === 'room') setRoomId(id);
     if (picker === 'subject') setSubjectId(id);
     if (picker === 'block') {
       setPreschoolBlock(id);
@@ -451,7 +485,7 @@ export function GradesScreen({}: Props) {
   }
 
   const listData = isPreschool ? preschoolRows : rows;
-  const ready = !!(yearId && classId && subjectId && periodId);
+  const ready = !!(yearId && classId && subjectId && periodId && (isTeacher || roomId));
 
   if (!allowed) {
     return <AccessDenied />;
@@ -462,6 +496,8 @@ export function GradesScreen({}: Props) {
     : rows.filter((row) => row.grade_value != null).length;
   const emptyTitle = !classId
     ? 'Choisissez une classe'
+    : !isTeacher && !roomId
+      ? 'Choisissez une salle'
     : !subjectId
       ? 'Choisissez une matière'
       : !periodId
@@ -472,6 +508,8 @@ export function GradesScreen({}: Props) {
       ? yearId
       : picker === 'class'
         ? classId
+        : picker === 'room'
+          ? roomId
         : picker === 'block'
           ? preschoolBlock
           : picker === 'skill'
@@ -563,6 +601,12 @@ export function GradesScreen({}: Props) {
           <View style={styles.filters}>
             <SelectChip label="Année" value={yearLabel} onPress={() => setPicker('year')} />
             <SelectChip label="Classe" value={classLabel} onPress={() => setPicker('class')} />
+            <SelectChip
+              label="Salle"
+              value={roomLabel}
+              onPress={() => setPicker('room')}
+              disabled={!classId || rooms.length === 0}
+            />
             {isPreschool ? (
               <>
                 <SelectChip
@@ -712,6 +756,8 @@ export function GradesScreen({}: Props) {
                   ? 'Année'
                   : picker === 'class'
                     ? 'Classe'
+                    : picker === 'room'
+                      ? 'Salle'
                     : picker === 'block'
                       ? 'Bloc'
                       : picker === 'skill'

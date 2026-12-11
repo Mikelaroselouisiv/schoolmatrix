@@ -110,12 +110,16 @@ export class PreschoolGradesService {
     let students = params.teacher_id
       ? await this.teachersService.findActiveStudentsInTeacherRooms(params.teacher_id, params.class_id)
       : await this.studentRepo.find({
-          where: { class: { id: params.class_id }, active: true },
+          where: {
+            class: { id: params.class_id },
+            active: true,
+            ...(params.room_id ? { room: { id: params.room_id } } : {}),
+          },
           relations: ['room'],
           order: { last_name: 'ASC', first_name: 'ASC' },
         });
-    if (params.room_id) {
-      students = students.filter((s) => (s.room?.id ?? (s as { room_id?: string }).room_id) === params.room_id);
+    if (params.teacher_id && params.room_id) {
+      students = students.filter((s) => s.room?.id === params.room_id);
     }
     await this.ensureAssignments(params.academic_year_id, params.class_id, students);
     const assignments = await this.assignmentRepo.find({

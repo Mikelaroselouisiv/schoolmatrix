@@ -429,16 +429,28 @@ export class GradesService {
     };
   }
 
-  /** Moyenne générale /10 et place dans la classe, à partir des notes déjà saisies. */
+  /** Moyenne générale /10 et place dans la salle, à partir des notes déjà saisies. */
   private async classBulletin(studentId: string, academicYearId: string, classId: string) {
-    const rows = await this.gradeRepo
+    const student = await this.studentRepo.findOne({
+      where: { id: studentId },
+      relations: ['room'],
+    });
+    const roomId = student?.room?.id ?? null;
+    const qb = this.gradeRepo
       .createQueryBuilder('g')
+      .innerJoin('g.student', 'st')
       .select('g.student_id', 'student_id')
       .addSelect('g.grade_value', 'grade_value')
       .addSelect('g.coefficient', 'coefficient')
       .where('g.academic_year_id = :academicYearId', { academicYearId })
-      .andWhere('g.class_id = :classId', { classId })
-      .getRawMany<{ student_id: string; grade_value: string | number | null; coefficient: string | number | null }>();
+      .andWhere('g.class_id = :classId', { classId });
+    if (roomId) qb.andWhere('st.room_id = :roomId', { roomId });
+    else qb.andWhere('st.room_id IS NULL');
+    const rows = await qb.getRawMany<{
+      student_id: string;
+      grade_value: string | number | null;
+      coefficient: string | number | null;
+    }>();
     const totals = new Map<string, { obtained: number; possible: number }>();
     for (const row of rows) {
       const possible = Number(row.coefficient) || 0;

@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+﻿import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Link } from "react-router-dom";
 import { API_BASE, fetchWithAuth, getImageUrl } from "@/services/api";
@@ -2229,23 +2229,35 @@ export function DashboardFicheElevePage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {block.rows.map((row) => (
-                            <tr key={`${row.competency}-${row.item ?? ""}`} className="border-b border-[var(--app-border)]">
-                              <td className="py-2 px-2 text-slate-900">
-                                {row.item ? `${row.competency} — ${row.item}` : row.competency}
-                              </td>
-                              {row.periods.map((period) => (
-                                <td key={period.period_id} className="py-2 px-2 text-center">{period.label ?? "—"}</td>
-                              ))}
-                            </tr>
-                          ))}
+                          {block.rows.map((row, index) => {
+                            const showGroup = !!row.item && row.competency !== block.rows[index - 1]?.competency;
+                            return (
+                              <Fragment key={`${row.competency}-${row.item ?? ""}`}>
+                                {showGroup ? (
+                                  <tr className="border-b border-[var(--app-border)] bg-slate-50">
+                                    <td className="py-2 px-2 pl-3 font-medium text-slate-900" colSpan={1 + (examResults.preschool_carnet?.periods.length ?? 0)}>
+                                      {row.competency}
+                                    </td>
+                                  </tr>
+                                ) : null}
+                                <tr className="border-b border-[var(--app-border)]">
+                                  <td className={`py-2 px-2 text-slate-900 ${row.item ? "pl-6" : "font-medium"}`}>
+                                    {row.item ? row.item : row.competency}
+                                  </td>
+                                  {row.periods.map((period) => (
+                                    <td key={period.period_id} className="py-2 px-2 text-center">{period.label ?? "—"}</td>
+                                  ))}
+                                </tr>
+                              </Fragment>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="text-slate-500 text-sm">Aucune note pour cette année. Sélectionnez une autre année ou assurez-vous que les notes sont saisies.</p>
+                <p className="text-slate-500 text-sm">Aucune note pour cette année.</p>
               )}
             </div>
           </div>

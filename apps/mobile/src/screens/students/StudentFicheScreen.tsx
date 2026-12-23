@@ -583,9 +583,10 @@ export function StudentFicheScreen({ navigation, route }: Props) {
               grades.preschool_carnet.blocks.map((block) => (
                 <View key={block.section} style={styles.detailRow}>
                   <Text style={styles.detailTitle}>{block.section}</Text>
-                  {block.rows.map((row) => (
+                  {block.rows.map((row, index) => (
                     <Text key={`${row.competency}-${row.item ?? ''}`} style={styles.detailMeta}>
-                      {row.item ? `${row.competency} — ${row.item}` : row.competency}
+                      {row.item && row.competency !== block.rows[index - 1]?.competency ? `${row.competency}\n` : ''}
+                      {row.item ? `  ${row.item}` : row.competency}
                       {' · '}
                       {row.periods
                         .map((period) => {

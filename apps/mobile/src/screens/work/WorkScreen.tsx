@@ -57,7 +57,7 @@ const TEACHER_OPS: {
   },
   {
     id: 'grades',
-    label: 'Saisie des notes',
+    label: 'Examens',
     hint: 'Enregistrer les résultats',
     icon: 'create-outline',
   },
@@ -101,7 +101,7 @@ const SUPERVISOR_OPS: {
   },
   {
     id: 'grades',
-    label: 'Saisie des notes',
+    label: 'Examens',
     hint: 'Enregistrer les résultats',
     icon: 'create-outline',
   },
@@ -201,7 +201,7 @@ export function WorkScreen({ navigation }: Props) {
     if (allow('grades')) {
       ops.push({
         id: 'grades',
-        label: 'Saisie des notes',
+        label: 'Examens',
         hint: 'Enregistrer les résultats',
         icon: 'create-outline',
       });

@@ -2,7 +2,7 @@
   "expo": {
     "name": "School Matrix",
     "slug": "schoolmatrix-mobile",
-    "version": "1.0.19",
+    "version": "1.0.20",
     "orientation": "portrait",
     "icon": "./assets/logo.png",
     "userInterfaceStyle": "light",
@@ -14,7 +14,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.schoolmatrix.app",
-      "buildNumber": "20",
+      "buildNumber": "21",
       "appleTeamId": "P227YQ54ZL",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
@@ -41,7 +41,7 @@
         "foregroundImage": "./assets/logo.png"
       },
       "package": "com.schoolmatrix.app",
-      "versionCode": 20,
+      "versionCode": 21,
       "usesCleartextTraffic": true,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [

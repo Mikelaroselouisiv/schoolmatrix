@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -31,14 +33,17 @@ import {
   getClasses,
   getGradesFormData,
   getPeriods,
+  getPreschoolAppreciations,
   getRooms,
   getTeacherClasses,
   getTeacherSubjectsInClass,
   saveGrades,
+  savePreschoolAppreciations,
   type AcademicYear,
   type ClassItem,
   type GradeFormRow,
   type PeriodItem,
+  type PreschoolAppreciationRow,
   type PreschoolGradeRow,
   type RoomItem,
   type SubjectItem,
@@ -111,6 +116,8 @@ export function GradesScreen({}: Props) {
 
   const [rows, setRows] = useState<GradeFormRow[]>([]);
   const [preschoolRows, setPreschoolRows] = useState<PreschoolGradeRow[]>([]);
+  const [preschoolStep, setPreschoolStep] = useState<'notes' | 'appreciations'>('notes');
+  const [appreciationRows, setAppreciationRows] = useState<PreschoolAppreciationRow[]>([]);
   const [evalMode, setEvalMode] = useState<'LEVEL' | 'FREQUENCY'>('LEVEL');
   const [isLastPeriod, setIsLastPeriod] = useState(false);
   const [defaultCoef, setDefaultCoef] = useState<number | null>(null);
@@ -126,14 +133,19 @@ export function GradesScreen({}: Props) {
 
   const selectedClass = classes.find((c) => c.id === classId) || null;
   const isPreschool = !!selectedClass?.is_preschool;
+
+  useEffect(() => {
+    if (!isPreschool) setPreschoolStep('notes');
+  }, [isPreschool]);
+  const appreciationStep = isPreschool && preschoolStep === 'appreciations';
   const draftUserId = String(user?.id ?? user?.userId ?? '');
   const draftScope: GradeDraftScope | null =
-    draftUserId && yearId && classId && subjectId && periodId && (isTeacher || roomId)
+    draftUserId && yearId && classId && periodId && (isTeacher || roomId) && (appreciationStep || subjectId)
       ? {
           userId: draftUserId,
           academicYearId: yearId,
           classId,
-          subjectId,
+          subjectId: appreciationStep ? '__appreciation__' : subjectId,
           periodId,
           roomId: isTeacher ? undefined : roomId,
         }
@@ -141,10 +153,12 @@ export function GradesScreen({}: Props) {
   const gradeDraft = useGradeEntryDraft({
     scope: draftScope,
     canEdit,
-    isPreschool,
+    isPreschool: isPreschool,
     rows,
-    preschoolRows,
+    preschoolRows: appreciationStep ? appreciationRows : preschoolRows,
   });
+  const appreciationList = useRef<FlatList<{ student_id: string }>>(null);
+  const appreciationInputs = useRef<Record<string, TextInput | null>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -268,8 +282,55 @@ export function GradesScreen({}: Props) {
     };
   }, [classId, isTeacher]);
 
+  const loadAppreciations = useCallback(async () => {
+    gradeDraft.hold();
+    if (!yearId || !classId || !periodId || (!isTeacher && !roomId)) {
+      setAppreciationRows([]);
+      return;
+    }
+    const still = latestForm();
+    const scope: GradeDraftScope | null = draftUserId
+      ? {
+          userId: draftUserId,
+          academicYearId: yearId,
+          classId,
+          subjectId: '__appreciation__',
+          periodId,
+          roomId: isTeacher ? undefined : roomId,
+        }
+      : null;
+    setFormLoading(true);
+    setError('');
+    setSuccess('');
+    try {
+      const data = await getPreschoolAppreciations({
+        academic_year_id: yearId,
+        class_id: classId,
+        period_id: periodId,
+        room_id: isTeacher ? undefined : roomId,
+      });
+      if (!still()) return;
+      const editable = data.can_edit !== false;
+      setCanEdit(editable);
+      const merged = await gradeDraft.capture(scope, data.rows, 'preschool', editable, still);
+      if (!still()) return;
+      setAppreciationRows(merged);
+    } catch (err) {
+      if (!still()) return;
+      gradeDraft.hold();
+      setError(err instanceof Error ? err.message : 'Erreur appréciations');
+      setAppreciationRows([]);
+    } finally {
+      if (still()) setFormLoading(false);
+    }
+  }, [yearId, classId, roomId, periodId, isTeacher, latestForm, draftUserId, gradeDraft.hold, gradeDraft.capture]);
+
   const loadForm = useCallback(async () => {
     gradeDraft.hold();
+    if (appreciationStep) {
+      await loadAppreciations();
+      return;
+    }
     if (!yearId || !classId || !subjectId || !periodId || (!isTeacher && !roomId)) {
       setRows([]);
       setPreschoolRows([]);
@@ -336,20 +397,21 @@ export function GradesScreen({}: Props) {
     } finally {
       if (still()) setFormLoading(false);
     }
-  }, [yearId, classId, roomId, subjectId, periodId, isTeacher, isPreschool, latestForm, draftUserId, gradeDraft.hold, gradeDraft.capture]);
+  }, [yearId, classId, roomId, subjectId, periodId, isTeacher, isPreschool, appreciationStep, loadAppreciations, latestForm, draftUserId, gradeDraft.hold, gradeDraft.capture]);
 
   useEffect(() => {
     void loadForm();
   }, [loadForm]);
 
   async function handleSave() {
-    if (!canEdit || !yearId || !classId || !subjectId || !periodId || (!isTeacher && !roomId)) return;
+    if (!canEdit || !yearId || !classId || !periodId || (!isTeacher && !roomId)) return;
+    if (!appreciationStep && !subjectId) return;
     const scope: GradeDraftScope | null = draftUserId
       ? {
           userId: draftUserId,
           academicYearId: yearId,
           classId,
-          subjectId,
+          subjectId: appreciationStep ? '__appreciation__' : subjectId,
           periodId,
           roomId: isTeacher ? undefined : roomId,
         }
@@ -359,6 +421,23 @@ export function GradesScreen({}: Props) {
     setSuccess('');
     gradeDraft.pause();
     try {
+      if (appreciationStep) {
+        await savePreschoolAppreciations({
+          academic_year_id: yearId,
+          class_id: classId,
+          period_id: periodId,
+          room_id: isTeacher ? undefined : roomId,
+          appreciations: appreciationRows.map((r) => ({
+            student_id: r.student_id,
+            text: r.appreciation?.trim() || '',
+          })),
+        });
+        await gradeDraft.forget(scope);
+        gradeDraft.acceptCurrent();
+        await loadAppreciations();
+        setSuccess('Appréciations enregistrées.');
+        return;
+      }
       if (isPreschool) {
         await saveGrades({
           academic_year_id: yearId,
@@ -370,10 +449,6 @@ export function GradesScreen({}: Props) {
             student_id: r.student_id,
             level: evalMode === 'LEVEL' ? r.level?.trim() || undefined : undefined,
             frequency: evalMode === 'FREQUENCY' ? r.frequency?.trim() || undefined : undefined,
-          })),
-          appreciations: preschoolRows.map((r) => ({
-            student_id: r.student_id,
-            text: r.appreciation?.trim() || '',
           })),
           ...(isLastPeriod
             ? {
@@ -484,16 +559,20 @@ export function GradesScreen({}: Props) {
     );
   }
 
-  const listData = isPreschool ? preschoolRows : rows;
-  const ready = !!(yearId && classId && subjectId && periodId && (isTeacher || roomId));
+  const listData = appreciationStep ? appreciationRows : isPreschool ? preschoolRows : rows;
+  const ready = appreciationStep
+    ? !!(yearId && classId && periodId && (isTeacher || roomId))
+    : !!(yearId && classId && subjectId && periodId && (isTeacher || roomId));
 
   if (!allowed) {
     return <AccessDenied />;
   }
 
-  const notedCount = isPreschool
-    ? preschoolRows.filter((row) => (evalMode === 'LEVEL' ? row.level : row.frequency)).length
-    : rows.filter((row) => row.grade_value != null).length;
+  const notedCount = appreciationStep
+    ? appreciationRows.filter((row) => row.appreciation?.trim()).length
+    : isPreschool
+      ? preschoolRows.filter((row) => (evalMode === 'LEVEL' ? row.level : row.frequency)).length
+      : rows.filter((row) => row.grade_value != null).length;
   const emptyTitle = !classId
     ? 'Choisissez une classe'
     : !isTeacher && !roomId
@@ -522,8 +601,29 @@ export function GradesScreen({}: Props) {
 
   return (
     <Screen style={{ paddingHorizontal: 0, paddingBottom: 0 }}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
+      >
       <View style={styles.top}>
         <Title>Saisie des notes</Title>
+        {isPreschool ? (
+          <View style={styles.stepRow}>
+            <Pressable
+              onPress={() => setPreschoolStep('notes')}
+              style={[styles.stepChip, preschoolStep === 'notes' && { backgroundColor: theme.accent, borderColor: theme.accent }]}
+            >
+              <Text style={[styles.stepText, preschoolStep === 'notes' && styles.stepTextOn]}>Notes</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setPreschoolStep('appreciations')}
+              style={[styles.stepChip, preschoolStep === 'appreciations' && { backgroundColor: theme.accent, borderColor: theme.accent }]}
+            >
+              <Text style={[styles.stepText, preschoolStep === 'appreciations' && styles.stepTextOn]}>Appréciations</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {isTeacher ? (
           <View style={styles.teacherHead}>
@@ -556,7 +656,7 @@ export function GradesScreen({}: Props) {
               />
             </View>
 
-            {isPreschool ? (
+            {isPreschool && !appreciationStep ? (
               <View style={styles.filters}>
                 <SelectChip
                   label="Bloc"
@@ -607,7 +707,7 @@ export function GradesScreen({}: Props) {
               onPress={() => setPicker('room')}
               disabled={!classId || rooms.length === 0}
             />
-            {isPreschool ? (
+            {isPreschool && !appreciationStep ? (
               <>
                 <SelectChip
                   label="Bloc"
@@ -629,14 +729,14 @@ export function GradesScreen({}: Props) {
                   />
                 ) : null}
               </>
-            ) : (
+            ) : !isPreschool ? (
             <SelectChip
               label="Matière"
               value={subjectLabel}
               onPress={() => setPicker('subject')}
               disabled={!classId}
             />
-            )}
+            ) : null}
             <SelectChip label="Contrôle" value={periodLabel} onPress={() => setPicker('period')} />
           </View>
         )}
@@ -648,16 +748,24 @@ export function GradesScreen({}: Props) {
           </View>
         ) : null}
 
-        {isPreschool ? (
+        {isPreschool && !appreciationStep ? (
           <Text style={styles.lockText}>
             {evalMode === 'FREQUENCY' ? 'Fréquence · TJ, SO, PF, JA' : 'Niveau · EX, TB, B, AB'}
+          </Text>
+        ) : null}
+
+        {appreciationStep ? (
+          <Text style={styles.lockText}>
+            Une appréciation générale par élève pour ce contrôle. Elle s’imprimera sur le bulletin.
           </Text>
         ) : null}
 
         {!canEdit && ready ? (
           <View style={styles.lockBanner}>
             <Ionicons name="lock-closed" size={14} color="#C2410C" />
-            <Text style={styles.lockText}>Notes déjà enregistrées.</Text>
+            <Text style={styles.lockText}>
+              {appreciationStep ? 'Appréciations déjà enregistrées.' : 'Notes déjà enregistrées.'}
+            </Text>
           </View>
         ) : null}
 
@@ -698,14 +806,37 @@ export function GradesScreen({}: Props) {
         </View>
       ) : (
         <FlatList
+          ref={appreciationStep ? appreciationList : undefined}
           data={listData as { student_id: string }[]}
           keyExtractor={(item) => item.student_id}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          contentContainerStyle={[styles.list, { paddingBottom: 120 + insets.bottom }]}
+          keyboardDismissMode="interactive"
+          contentContainerStyle={[styles.list, { paddingBottom: 140 + insets.bottom }]}
           ListEmptyComponent={<EmptyState title="Aucun élève" />}
-          renderItem={({ item }) =>
-            isPreschool ? (
+          onScrollToIndexFailed={() => undefined}
+          renderItem={({ item, index }) =>
+            appreciationStep ? (
+              <AppreciationRow
+                row={item as PreschoolAppreciationRow}
+                editable={canEdit}
+                inputRef={(node) => {
+                  appreciationInputs.current[item.student_id] = node;
+                }}
+                onFocus={() => {
+                  appreciationList.current?.scrollToIndex({ index, viewPosition: 0.08, animated: true });
+                }}
+                onNext={
+                  index < appreciationRows.length - 1
+                    ? () => appreciationInputs.current[appreciationRows[index + 1].student_id]?.focus()
+                    : undefined
+                }
+                onChange={(appreciation) =>
+                  setAppreciationRows((prev) =>
+                    prev.map((row) => (row.student_id === item.student_id ? { ...row, appreciation } : row)),
+                  )
+                }
+              />
+            ) : isPreschool ? (
               <PreschoolRow
                 row={item as PreschoolGradeRow}
                 editable={canEdit}
@@ -732,12 +863,12 @@ export function GradesScreen({}: Props) {
       )}
 
       {ready && listData.length > 0 && canEdit ? (
-        <View style={[styles.sticky, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <View style={[styles.sticky, { paddingBottom: Math.max(insets.bottom, Platform.OS === 'android' ? 48 : 12) }]}>
           <Text style={styles.stickyMeta}>
             {notedCount} / {listData.length}
           </Text>
           <Button
-            title={saving ? 'Enregistrement…' : 'Enregistrer'}
+            title={saving ? 'Enregistrement…' : appreciationStep ? 'Enregistrer les appréciations' : 'Enregistrer'}
             icon="checkmark"
             onPress={() => void handleSave()}
             disabled={saving}
@@ -790,6 +921,7 @@ export function GradesScreen({}: Props) {
           </View>
         </View>
       </Modal>
+      </KeyboardAvoidingView>
     </Screen>
   );
 }
@@ -1013,14 +1145,6 @@ function PreschoolRow({
           />
         </>
       )}
-      <Text style={styles.fieldLabel}>Appréciation générale</Text>
-      <TextInput
-        editable={editable}
-        multiline
-        value={row.appreciation || ''}
-        onChangeText={(appreciation) => onChange({ ...row, appreciation })}
-        style={styles.appreciationInput}
-      />
       {showDecision ? (
         <>
           <Text style={styles.fieldLabel}>Décision</Text>
@@ -1031,6 +1155,55 @@ function PreschoolRow({
             onChange={(decision) => onChange({ ...row, decision })}
           />
         </>
+      ) : null}
+    </View>
+  );
+}
+
+function AppreciationRow({
+  row,
+  editable,
+  inputRef,
+  onFocus,
+  onNext,
+  onChange,
+}: {
+  row: PreschoolAppreciationRow;
+  editable: boolean;
+  inputRef: (node: TextInput | null) => void;
+  onFocus: () => void;
+  onNext?: () => void;
+  onChange: (appreciation: string) => void;
+}) {
+  return (
+    <View style={styles.card}>
+      <View style={styles.cardHead}>
+        <View style={[styles.initial, !!row.appreciation?.trim() && styles.initialOn]}>
+          <Text style={[styles.initialText, !!row.appreciation?.trim() && styles.initialTextOn]}>
+            {initialOf(row.student_name)}
+          </Text>
+        </View>
+        <Text style={styles.studentName}>{row.student_name}</Text>
+      </View>
+      <TextInput
+        ref={inputRef}
+        editable={editable}
+        multiline
+        scrollEnabled
+        blurOnSubmit={false}
+        textAlignVertical="top"
+        value={row.appreciation || ''}
+        onChangeText={onChange}
+        onFocus={onFocus}
+        placeholder="Écrire l’appréciation générale"
+        placeholderTextColor={colors.textMuted}
+        style={styles.appreciationEditor}
+      />
+      {onNext && editable ? (
+        <Pressable onPress={onNext} style={styles.nextStudent}>
+          <Text style={styles.nextStudentText}>Élève suivant</Text>
+          <Ionicons name="arrow-down" size={16} color={colors.ink} />
+        </Pressable>
       ) : null}
     </View>
   );
@@ -1180,18 +1353,41 @@ const styles = StyleSheet.create({
     color: colors.text,
     backgroundColor: colors.bg,
   },
-  appreciationInput: {
+  stepRow: { flexDirection: 'row', gap: 8 },
+  stepChip: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    minHeight: 96,
-    fontSize: 15,
+    backgroundColor: colors.surface,
+  },
+  stepText: { fontSize: 14, fontWeight: '700', color: colors.inkSoft },
+  stepTextOn: { color: colors.surface },
+  appreciationEditor: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    minHeight: 180,
+    fontSize: 17,
+    lineHeight: 26,
     color: colors.text,
     backgroundColor: colors.bg,
     textAlignVertical: 'top',
   },
+  nextStudent: {
+    marginTop: 10,
+    alignSelf: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+  },
+  nextStudentText: { fontSize: 14, fontWeight: '700', color: colors.ink },
   sticky: {
     position: 'absolute',
     left: 0,

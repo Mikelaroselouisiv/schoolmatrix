@@ -1505,6 +1505,7 @@ export async function getGradesFormData(params: {
 }): Promise<{
   rows: GradeFormRow[] | PreschoolGradeRow[];
   can_edit: boolean;
+  submitted?: boolean;
   default_coefficient?: number | null;
   teacher?: { id: number; name: string } | null;
   eval_mode?: 'LEVEL' | 'FREQUENCY';
@@ -1523,6 +1524,7 @@ export async function getGradesFormData(params: {
   const payload = data as {
     rows?: GradeFormRow[] | PreschoolGradeRow[];
     can_edit?: boolean;
+    submitted?: boolean;
     default_coefficient?: number | null;
     teacher?: { id: number; name: string } | null;
     eval_mode?: 'LEVEL' | 'FREQUENCY';
@@ -1531,6 +1533,7 @@ export async function getGradesFormData(params: {
   return {
     rows: payload.rows || [],
     can_edit: payload.can_edit !== false,
+    submitted: !!payload.submitted,
     default_coefficient: payload.default_coefficient ?? null,
     teacher: payload.teacher ?? null,
     eval_mode: payload.eval_mode === 'FREQUENCY' ? 'FREQUENCY' : 'LEVEL',
@@ -1559,6 +1562,7 @@ export async function getPreschoolAppreciations(params: {
 }): Promise<{
   rows: PreschoolAppreciationRow[];
   can_edit: boolean;
+  submitted?: boolean;
 }> {
   const { data } = await api.get('/grades/preschool/appreciations', {
     params: {
@@ -1571,7 +1575,19 @@ export async function getPreschoolAppreciations(params: {
   return {
     rows: data?.rows || [],
     can_edit: data?.can_edit !== false,
+    submitted: !!data?.submitted,
   };
+}
+
+export async function unlockGradeEntry(body: {
+  academic_year_id: string;
+  class_id: string;
+  period_id: string;
+  room_id: string;
+  subject_id?: string;
+  scope?: 'subject' | 'appreciation' | 'class' | 'room';
+}): Promise<void> {
+  await api.post('/grades/unlock', body);
 }
 
 export async function savePreschoolAppreciations(body: {
@@ -1589,6 +1605,7 @@ export async function saveGrades(body: {
   class_id: string;
   subject_id: string;
   period_id: string;
+  room_id?: string;
   preschool?: boolean;
   grades:
     | {
@@ -1611,6 +1628,7 @@ export async function saveGrades(body: {
     class_id: body.class_id,
     subject_id: body.subject_id,
     period_id: body.period_id,
+    room_id: body.room_id || undefined,
     grades: body.grades,
     ...(body.appreciations ? { appreciations: body.appreciations } : {}),
     ...(body.decisions ? { decisions: body.decisions } : {}),

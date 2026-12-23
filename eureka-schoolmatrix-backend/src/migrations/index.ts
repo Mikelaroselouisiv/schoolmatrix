@@ -45,6 +45,8 @@ import { YearEndThresholds1739000000042 } from './1739000000042-YearEndThreshold
 import { PreschoolBulletinAlign1739000000043 } from './1739000000043-PreschoolBulletinAlign';
 import { PreschoolBulletinHierarchy1739000000044 } from './1739000000044-PreschoolBulletinHierarchy';
 import { StudentClassNullable1739000000045 } from './1739000000045-StudentClassNullable';
+import { GradeEntryLock1739000000046 } from './1739000000046-GradeEntryLock';
+import { GradeEntryLockRoom1739000000047 } from './1739000000047-GradeEntryLockRoom';
 
 /** Liste des migrations (ordre d’exécution). Utilisée par l’app au démarrage (migrationsRun). */
 export const migrations = [
@@ -95,4 +97,6 @@ export const migrations = [
   PreschoolBulletinAlign1739000000043,
   PreschoolBulletinHierarchy1739000000044,
   StudentClassNullable1739000000045,
+  GradeEntryLock1739000000046,
+  GradeEntryLockRoom1739000000047,
 ];
